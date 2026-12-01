@@ -21,7 +21,13 @@
 // published dev window this makes 4 trades.
 //
 // Determinism: only the bars drive decisions. No clock, no environment value,
-// no randomness. Every run on the same bars sends the same orders.
+// no randomness. Every run on the same bars sends the same orders. The bot
+// never reads Date.now(), process.env (except MAKEFUN_OUTPUT_DIR, which only
+// chooses where the best-effort run summary is written), or Math.random(),
+// and it seeds nothing from the outside: the only state is the bar history
+// and the position it reconciles from the harness account. That is why two
+// runs over the same dev window produce byte-identical orders and the same
+// summary, and why the grader can run the entry twice and compare outputs.
 //
 // The bot speaks agent-fun/bars-replay/v1 through the kit SDK shim in
 // vendor/makefun-bars.ts (a byte-identical copy of the kit file). It writes
@@ -68,15 +74,18 @@ let barsSeen = 0;
 let buysSent = 0;
 let sellsSent = 0;
 
+/** Extreme (max or min) of a series over the LOOKBACK_BARS bars before index i. */
+function windowExtreme(values: number[], i: number, pick: 'max' | 'min'): number {
+  let best = pick === 'max' ? -Infinity : Infinity;
+  for (let j = i - LOOKBACK_BARS; j < i; j++) {
+    best = pick === 'max' ? Math.max(best, values[j]) : Math.min(best, values[j]);
+  }
+  return best;
+}
+
 /** Highest high / lowest low of the last LOOKBACK_BARS bars before index i. */
 function channel(i: number): { hi: number; lo: number } {
-  let hi = -Infinity;
-  let lo = Infinity;
-  for (let j = i - LOOKBACK_BARS; j < i; j++) {
-    if (highs[j] > hi) hi = highs[j];
-    if (lows[j] < lo) lo = lows[j];
-  }
-  return { hi, lo };
+  return { hi: windowExtreme(highs, i, 'max'), lo: windowExtreme(lows, i, 'min') };
 }
 
 /** Whether the position exits on this close. */
