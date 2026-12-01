@@ -31,7 +31,7 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runBars, type BarsState, type BuyInput, type SellInput } from './vendor/makefun-bars.ts';
+import { runBars, type BarsState, type Batch, type BuyInput, type SellInput } from './vendor/makefun-bars.ts';
 
 const SYMBOL = 'CBBTC';
 /** Donchian channel length, in bars (120 one-minute bars = 2 hours). */
@@ -88,12 +88,16 @@ function exits(close: number, channelLow: number): boolean {
 }
 
 await runBars({
-  onBatch(state: BarsState) {
-    const fresh = state.latest.get(SYMBOL);
-    if (fresh !== undefined) {
-      closes.push(Number(fresh.c) / 100000);
-      highs.push(Number(fresh.h) / 100000);
-      lows.push(Number(fresh.l) / 100000);
+  onBatch(state: BarsState, batch: Batch) {
+    // Only the bars this batch actually carries are new information: the
+    // shim's latest map keeps the previous bar when a symbol is absent from
+    // a batch, so pushing from it would duplicate a close and corrupt the
+    // channel and the trend return on a window with missing bars.
+    const bar = batch.bars.find((b) => b.symbol === SYMBOL);
+    if (bar !== undefined) {
+      closes.push(Number(bar.c) / 100000);
+      highs.push(Number(bar.h) / 100000);
+      lows.push(Number(bar.l) / 100000);
       barsSeen++;
     }
 
@@ -116,7 +120,7 @@ await runBars({
     }
 
     if (state.warmingUp || halted) return [];
-    if (fresh === undefined) return [];
+    if (bar === undefined) return [];
     if (closes.length <= TREND_BARS) return [];
 
     const i = closes.length - 1;
